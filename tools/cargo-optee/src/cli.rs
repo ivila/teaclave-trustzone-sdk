@@ -18,7 +18,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
-use crate::common::Arch;
+use optee_tool_common::Arch;
 
 /// Kind of ELF whose UUID should be parsed.
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -38,151 +38,113 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Build OP-TEE components
-    #[clap(name = "build")]
     #[command(subcommand)]
-    Build(BuildCommand),
+    Build(ComponentCommand),
     /// Install OP-TEE components
-    #[clap(name = "install")]
     #[command(subcommand)]
     Install(InstallCommand),
-    /// Clean OP-TEE components
-    #[clap(name = "clean")]
-    Clean {
-        #[command(flatten)]
-        clean_cmd: CleanCommand,
-    },
     /// Parse a UUID from an unsigned TA ELF or plugin shared library
-    #[clap(name = "inspect-uuid")]
     InspectUuid {
         /// Artifact kind: `ta` or `plugin`
-        #[arg(long = "kind")]
+        #[arg(long)]
         kind: UuidKind,
         /// Path to the unsigned TA ELF or plugin `.so`
-        #[arg(long = "elf")]
+        #[arg(long)]
         elf: PathBuf,
     },
-    /// Lint OP-TEE components (cargo fmt + clippy). Does not build, strip, or sign.
-    #[clap(name = "clippy")]
+    /// Lint OP-TEE components (cargo fmt --check + clippy). Does not build, strip, or sign.
     #[command(subcommand)]
-    Clippy(ClippyCommand),
+    Clippy(ComponentCommand),
 }
 
 #[derive(Debug, Subcommand)]
-pub enum BuildCommand {
-    /// Build a Trusted Application (TA)
-    #[command(about = "Build a Trusted Application (TA)")]
-    TA {
+pub enum ComponentCommand {
+    /// Trusted Application (TA)
+    Ta {
         #[command(flatten)]
         build_cmd: TABuildArgs,
     },
-    /// Build a Client Application (Host)
-    #[command(about = "Build a Client Application (Host)")]
-    CA {
+    /// Client Application (Host)
+    Ca {
         #[command(flatten)]
         build_cmd: CABuildArgs,
     },
-    /// Build a Plugin (Shared Library)
-    #[command(about = "Build a Plugin (Shared Library)")]
+    /// Plugin (Shared Library)
     Plugin {
         #[command(flatten)]
-        build_cmd: PluginBuildArgs,
+        build_cmd: CABuildArgs,
     },
 }
 
-#[derive(Debug, Subcommand)]
-pub enum ClippyCommand {
-    /// Lint a Trusted Application (TA)
-    #[command(about = "Lint a Trusted Application (TA)")]
-    TA {
-        #[command(flatten)]
-        build_cmd: TABuildArgs,
-    },
-    /// Lint a Client Application (Host)
-    #[command(about = "Lint a Client Application (Host)")]
-    CA {
-        #[command(flatten)]
-        build_cmd: CABuildArgs,
-    },
-    /// Lint a Plugin (Shared Library)
-    #[command(about = "Lint a Plugin (Shared Library)")]
-    Plugin {
-        #[command(flatten)]
-        build_cmd: PluginBuildArgs,
-    },
+#[derive(Debug, Args)]
+pub struct InstallTargetArgs {
+    /// Target directory to install the binary (default: "shared")
+    #[arg(long, default_value = "shared")]
+    pub target_dir: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct InstallTAArgs {
+    #[command(flatten)]
+    pub build_cmd: TABuildArgs,
+    #[command(flatten)]
+    pub target: InstallTargetArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct InstallCAArgs {
+    #[command(flatten)]
+    pub build_cmd: CABuildArgs,
+    #[command(flatten)]
+    pub target: InstallTargetArgs,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum InstallCommand {
     /// Install a Trusted Application (TA)
-    #[command(about = "Install a Trusted Application (TA) to target directory")]
-    TA {
-        /// Target directory to install the TA binary (default: "shared")
-        #[arg(long = "target-dir", default_value = "shared")]
-        target_dir: PathBuf,
-
-        #[command(flatten)]
-        build_cmd: TABuildArgs,
-    },
+    Ta(InstallTAArgs),
     /// Install a Client Application (Host)
-    #[command(about = "Install a Client Application (Host) to target directory")]
-    CA {
-        /// Target directory to install the CA binary (default: "shared")
-        #[arg(long = "target-dir", default_value = "shared")]
-        target_dir: PathBuf,
-
-        #[command(flatten)]
-        build_cmd: CABuildArgs,
-    },
+    Ca(InstallCAArgs),
     /// Install a Plugin (Shared Library)
-    #[command(about = "Install a Plugin (Shared Library) to target directory")]
-    Plugin {
-        /// Target directory to install the plugin binary (default: "shared")
-        #[arg(long = "target-dir", default_value = "shared")]
-        target_dir: PathBuf,
-
-        #[command(flatten)]
-        build_cmd: PluginBuildArgs,
-    },
-}
-
-/// Clean command arguments
-#[derive(Debug, Args)]
-pub struct CleanCommand {
-    /// Path to the Cargo.toml manifest file
-    #[arg(long = "manifest-path")]
-    pub manifest_path: Option<PathBuf>,
+    Plugin(InstallCAArgs),
 }
 
 /// Common build command arguments shared across TA, CA, and Plugin builds
 #[derive(Debug, Args)]
 pub struct CommonBuildArgs {
     /// Path to the Cargo.toml manifest file
-    #[arg(long = "manifest-path")]
+    #[arg(long)]
     pub manifest_path: Option<PathBuf>,
 
     /// Target architecture (default: aarch64). CROSS_COMPILE overrides the derived prefix.
-    #[arg(long = "arch")]
+    #[arg(long)]
     pub arch: Option<Arch>,
 
-    /// Force a debug build. If omitted, Cargo.toml metadata is used (default: release).
-    #[arg(long = "debug")]
-    pub debug: bool,
+    /// Cargo profile (default: release).
+    #[arg(long, default_value = "release")]
+    pub profile: String,
 
     /// Environment overrides in the form of `"KEY=VALUE"` strings. This flag can be repeated.
     ///
     /// This is generally not needed to be used explicitly during regular development.
     ///
     /// This makes sense to be used to specify custom var e.g. `RUSTFLAGS`.
-    #[arg(long = "env", value_parser = parse_env_var, action = clap::ArgAction::Append)]
+    #[arg(long, value_parser = parse_env_var, action = clap::ArgAction::Append)]
     pub env: Vec<(String, String)>,
 
-    /// Disable default features (will append --no-default-features to cargo build)
-    #[arg(long = "no-default-features")]
-    pub no_default_features: bool,
+    /// Package to build (repeatable). With --workspace, names are
+    /// validated but the whole workspace is built (mirrors Cargo).
+    #[arg(long = "package", short = 'p', action = clap::ArgAction::Append)]
+    pub packages: Vec<String>,
 
-    /// Custom features to enable (will append --features to cargo build)
-    #[arg(long = "features")]
-    pub features: Option<String>,
+    /// Build all workspace members (mirrors Cargo --workspace,
+    /// ignoring default-members).
+    #[arg(long)]
+    pub workspace: bool,
+
+    /// Exclude packages from a --workspace build (repeatable).
+    #[arg(long, action = clap::ArgAction::Append, requires = "workspace")]
+    pub exclude: Vec<String>,
 }
 
 /// TA-specific build arguments
@@ -193,20 +155,20 @@ pub struct TABuildArgs {
 
     /// Enable std feature for the TA
     /// If neither --std nor --no-std is specified, the value will be read from Cargo.toml metadata
-    #[arg(long = "std", action = clap::ArgAction::SetTrue, conflicts_with = "no_std")]
+    #[arg(long, conflicts_with = "no_std")]
     pub std: bool,
 
     /// Disable std feature for the TA (use no-std mode)
     /// If neither --std nor --no-std is specified, the value will be read from Cargo.toml metadata
-    #[arg(long = "no-std", action = clap::ArgAction::SetTrue, conflicts_with = "std")]
+    #[arg(long, conflicts_with = "std")]
     pub no_std: bool,
 
     /// OP-TEE TA development kit export directory (fallback: TA_DEV_KIT_DIR)
-    #[arg(long = "ta-dev-kit-dir")]
+    #[arg(long)]
     pub ta_dev_kit_dir: Option<PathBuf>,
 
     /// TA signing key path (fallback: metadata, then TA_SIGN_KEY, then TA_DEV_KIT_DIR/keys/default_ta.pem)
-    #[arg(long = "signing-key")]
+    #[arg(long)]
     pub signing_key: Option<PathBuf>,
 }
 
@@ -217,18 +179,7 @@ pub struct CABuildArgs {
     pub common: CommonBuildArgs,
 
     /// OP-TEE client export directory (fallback: OPTEE_CLIENT_EXPORT)
-    #[arg(long = "optee-client-export")]
-    pub optee_client_export: Option<PathBuf>,
-}
-
-/// Plugin-specific build arguments
-#[derive(Debug, Args)]
-pub struct PluginBuildArgs {
-    #[command(flatten)]
-    pub common: CommonBuildArgs,
-
-    /// OP-TEE client export directory (fallback: OPTEE_CLIENT_EXPORT)
-    #[arg(long = "optee-client-export")]
+    #[arg(long)]
     pub optee_client_export: Option<PathBuf>,
 }
 
