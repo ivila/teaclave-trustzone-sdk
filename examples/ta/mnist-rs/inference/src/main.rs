@@ -19,10 +19,7 @@
 #![no_main]
 extern crate alloc;
 
-use burn::{
-    backend::{ndarray::NdArrayDevice, NdArray},
-    tensor::cast::ToElement,
-};
+use burn::prelude::Device;
 
 use common::Model;
 use optee_utee::prelude::*;
@@ -30,9 +27,7 @@ use optee_utee::{ErrorKind, Result};
 use proto::mnist::Image;
 use spin::Mutex;
 
-type NoStdModel = Model<NdArray>;
-const DEVICE: NdArrayDevice = NdArrayDevice::Cpu;
-static MODEL: Mutex<Option<NoStdModel>> = Mutex::new(Option::None);
+static MODEL: Mutex<Option<Model>> = Mutex::new(Option::None);
 
 #[ta_create]
 fn create() -> Result<()> {
@@ -50,7 +45,8 @@ fn open_session(
     ),
 ) -> Result<()> {
     let mut model = MODEL.lock();
-    model.replace(Model::import(&DEVICE, p0.read_to_vec()).map_err(|err| {
+    let device = Device::flex();
+    model.replace(Model::import(&device, p0.read_to_vec()).map_err(|err| {
         trace_println!("import failed: {:?}", err);
         ErrorKind::BadParameters
     })?);
@@ -82,7 +78,8 @@ fn invoke_command(
     let input_buf = p0.read_to_vec();
     let images: &[Image] =
         bytemuck::try_cast_slice(&input_buf).map_err(|_| ErrorKind::BadParameters)?;
-    let input = NoStdModel::images_to_tensors(&DEVICE, images);
+    let device = Device::flex();
+    let input = Model::images_to_tensors(&device, images);
 
     let output = MODEL
         .lock()
@@ -90,11 +87,9 @@ fn invoke_command(
         .ok_or(ErrorKind::CorruptObject)?
         .forward(input);
     let result: alloc::vec::Vec<u8> = output
+        .argmax(1)
         .iter_dim(0)
-        .map(|v| {
-            let data = burn::tensor::activation::softmax(v, 1);
-            data.argmax(1).into_scalar().to_u8()
-        })
+        .map(|v| v.into_scalar::<i32>() as u8)
         .collect();
     p1.set_output(result)
 }

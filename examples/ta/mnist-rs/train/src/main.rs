@@ -19,7 +19,7 @@
 #![no_main]
 extern crate alloc;
 
-use burn::backend::{ndarray::NdArrayDevice, Autodiff, NdArray};
+use burn::prelude::Device;
 use optee_utee::prelude::*;
 use optee_utee::{ErrorKind, Result};
 use proto::mnist::train::Command;
@@ -27,10 +27,7 @@ use spin::Mutex;
 
 mod trainer;
 
-type NoStdTrainer = trainer::Trainer<Autodiff<NdArray>>;
-
-const DEVICE: NdArrayDevice = NdArrayDevice::Cpu;
-static TRAINER: Mutex<Option<NoStdTrainer>> = Mutex::new(Option::None);
+static TRAINER: Mutex<Option<trainer::Trainer>> = Mutex::new(Option::None);
 
 #[ta_create]
 fn create() -> Result<()> {
@@ -54,7 +51,10 @@ fn open_session(
     trace_println!("Initialize with learning_rate: {}", learning_rate);
 
     let mut trainer = TRAINER.lock();
-    trainer.replace(NoStdTrainer::new(DEVICE, learning_rate));
+    trainer.replace(trainer::Trainer::new(
+        Device::flex().autodiff(),
+        learning_rate,
+    ));
 
     Ok(())
 }

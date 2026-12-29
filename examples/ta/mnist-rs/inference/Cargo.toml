@@ -29,7 +29,7 @@ edition.workspace = true
 common = { workspace = true }
 proto = { workspace = true }
 optee-utee = { workspace = true }
-burn = { workspace = true }
+burn = { workspace = true, features = ["flex"] }
 bytemuck = { workspace = true }
 spin = { workspace = true }
 

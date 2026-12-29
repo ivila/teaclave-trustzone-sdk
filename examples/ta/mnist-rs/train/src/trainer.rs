@@ -17,28 +17,26 @@
 
 use alloc::vec::Vec;
 use burn::{
-    module::AutodiffModule,
     nn::loss::CrossEntropyLoss,
-    optim::{adaptor::OptimizerAdaptor, Adam, AdamConfig, GradientsParams, Optimizer},
+    optim::{AdamConfig, GradientsParams, ModuleOptimizer},
     prelude::*,
-    record::RecorderError,
-    tensor::{backend::AutodiffBackend, cast::ToElement},
+    store::RecordError,
 };
 use common::Model;
 use proto::mnist::{train::Output, Image};
 
-pub struct Trainer<B: AutodiffBackend> {
-    model: Model<B>,
-    device: B::Device,
-    optim: OptimizerAdaptor<Adam, Model<B>, B>,
+pub struct Trainer {
+    model: Model,
+    device: Device,
+    optim: ModuleOptimizer,
     lr: f64,
 }
 
-impl<B: AutodiffBackend> Trainer<B> {
-    pub fn new(device: B::Device, lr: f64) -> Self {
+impl Trainer {
+    pub fn new(device: Device, lr: f64) -> Self {
         let mut seed = [0_u8; 8];
         optee_utee::Random::generate(seed.as_mut_slice());
-        B::seed(u64::from_le_bytes(seed));
+        device.seed(u64::from_le_bytes(seed));
 
         Self {
             optim: AdamConfig::new().init(),
@@ -70,7 +68,7 @@ impl<B: AutodiffBackend> Trainer<B> {
         self.model = self.optim.step(self.lr, model, grads);
 
         Output {
-            loss: loss.into_scalar().to_f32(),
+            loss: loss.into_scalar::<f32>(),
             accuracy,
         }
     }
@@ -82,9 +80,12 @@ impl<B: AutodiffBackend> Trainer<B> {
     pub fn valid(&self, images: &[Image], labels: &[u8]) -> Output {
         // Get the model without autodiff.
         let model_valid = self.model.valid();
+        // Inputs must use the plain device as well. Creating them on the autodiff
+        // device would route validation through autodiff and retain graph state.
+        let device = self.device.clone().without_autodiff();
 
-        let images = Model::images_to_tensors(&self.device, images);
-        let targets = Model::labels_to_tensors(&self.device, labels);
+        let images = Model::images_to_tensors(&device, images);
+        let targets = Model::labels_to_tensors(&device, labels);
 
         let output = model_valid.forward(images);
         let loss =
@@ -92,12 +93,12 @@ impl<B: AutodiffBackend> Trainer<B> {
         let accuracy = accuracy(output, targets);
 
         Output {
-            loss: loss.into_scalar().to_f32(),
+            loss: loss.into_scalar::<f32>(),
             accuracy,
         }
     }
 
-    pub fn export(&self) -> Result<Vec<u8>, RecorderError> {
+    pub fn export(&self) -> Result<Vec<u8>, RecordError> {
         self.model.export()
     }
 }
@@ -105,10 +106,10 @@ impl<B: AutodiffBackend> Trainer<B> {
 // Originally copied from the burn/crates/no-std-tests package. You may refer
 // to https://github.com/tracel-ai/burn/blob/v0.16.0/crates/burn-no-std-test for
 // details.
-fn accuracy<B: Backend>(output: Tensor<B, 2>, targets: Tensor<B, 1, Int>) -> f32 {
-    let predictions = output.argmax(1).squeeze(1);
+fn accuracy(output: Tensor<2>, targets: Tensor<1, Int>) -> f32 {
+    let predictions = output.argmax(1).squeeze_dim::<1>(1);
     let num_predictions: usize = targets.dims().iter().product();
-    let num_corrects = predictions.equal(targets).int().sum().into_scalar();
+    let num_corrects: f32 = predictions.equal(targets).int().sum().into_scalar();
 
-    num_corrects.elem::<f32>() / num_predictions as f32 * 100.0
+    num_corrects / num_predictions as f32 * 100.0
 }

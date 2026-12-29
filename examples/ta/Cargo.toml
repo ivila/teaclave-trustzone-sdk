@@ -63,7 +63,7 @@ rustls_provider = { path = "../../crates/rustls_provider" }
 secure_db = { path = "../../crates/secure_db" }
 common = { path = "mnist-rs/common" }
 bytemuck = { version = "1.25.2", features = ["min_const_generics"] }
-burn = { version = "0.17", default-features = false, features = ["ndarray", "autodiff"] }
+burn = { version = "0.23.0-pre.4", default-features = false }
 spin = "0.12.3"
 serde = { version = "1.0.229", default-features = false }
 serde_json = { version = "1.0.154", default-features = false }

@@ -29,7 +29,7 @@ edition.workspace = true
 common = { workspace = true }
 proto = { workspace = true }
 optee-utee = { workspace = true }
-burn = { workspace = true }
+burn = { workspace = true, features = ["flex", "autodiff", "optim"] }
 spin = { workspace = true }
 serde_json = { workspace = true }
 bytemuck = { workspace = true, features = ["min_const_generics"] }
