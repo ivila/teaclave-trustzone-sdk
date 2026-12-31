@@ -34,6 +34,26 @@
 use crate::generated::*;
 use core::ffi::c_ulong;
 
+/// Number of `u32` words occupied by the header of a [`TEE_BigInt`].
+///
+/// OP-TEE 4.11 defines `BIGINT_HDR_SIZE_IN_U32` as 2 in
+/// `lib/libutee/tee_api_arith_mpi.c` (`struct bigint_hdr`), matching the GP
+/// `TEE_BigIntSizeInU32(n) = ceil(n / 32) + 2` formula. The macro lives in a
+/// `.c` file rather than a public header, so bindgen cannot generate it.
+pub const BIGINT_HDR_SIZE_IN_U32: usize = 2;
+
+/// Positive sign flag used by the OP-TEE `TEE_BigInt` header and the `sign`
+/// parameter of `TEE_BigIntConvertFromOctetString`.
+///
+/// OP-TEE 4.11 stores the mbedTLS sign convention (`1` positive, `-1`
+/// negative), which also satisfies the GP contract (`sign < 0` negative,
+/// `sign >= 0` positive).
+pub const BIGINT_SIGN_POSITIVE: i32 = 1;
+
+/// Negative sign flag used by the OP-TEE `TEE_BigInt` header and the `sign`
+/// parameter of `TEE_BigIntConvertFromOctetString`.
+pub const BIGINT_SIGN_NEGATIVE: i32 = -1;
+
 // `tee_api_defines.h` defines the pseudo property-set handles as pointer casts:
 //
 //     #define TEE_PROPSET_TEE_IMPLEMENTATION (TEE_PropSetHandle)0xFFFFFFFD

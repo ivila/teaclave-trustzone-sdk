@@ -18,6 +18,8 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 #![no_main]
 
+use core::cmp::Ordering;
+
 use optee_utee::prelude::*;
 use optee_utee::BigInt;
 use optee_utee::{ErrorKind, Result};
@@ -46,51 +48,47 @@ fn destroy() {
 }
 
 fn compare(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    match n0.compare_big_int(n1) {
-        0 => trace_println!("{} == {}.", n0, n1),
-        res if res > 0 => trace_println!("{} > {}.", n0, n1),
-        _ => trace_println!("{} < {}.", n0, n1),
+    match n0.cmp(n1) {
+        Ordering::Equal => trace_println!("{:?} == {:?}.", n0, n1),
+        Ordering::Greater => trace_println!("{:?} > {:?}.", n0, n1),
+        Ordering::Less => trace_println!("{:?} < {:?}.", n0, n1),
     }
     Ok(())
 }
 
 fn convert(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    trace_println!(
-        "{} in u8 array is {:x?}.",
-        n0,
-        n0.convert_to_octet_string()?
-    );
-    trace_println!("{} in i32 is {}.", n1, n1.convert_to_s32()?);
+    trace_println!("{:?} in u8 array is {:x?}.", n0, n0.try_to_be_bytes()?);
+    trace_println!("{:?} in i32 is {}.", n1, n1.try_to_i32()?);
     Ok(())
 }
 
 fn add(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    let res = BigInt::add(n0, n1);
-    trace_println!("{} + {} = {}.", n0, n1, res);
+    let res = n0.add(n1);
+    trace_println!("{:?} + {:?} = {:?}.", n0, n1, res);
     Ok(())
 }
 
 fn sub(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    let res = BigInt::sub(n0, n1);
-    trace_println!("{} - {} = {}.", n0, n1, res);
+    let res = n0.sub(n1);
+    trace_println!("{:?} - {:?} = {:?}.", n0, n1, res);
     Ok(())
 }
 
 fn multiply(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    let res = BigInt::multiply(n0, n1);
-    trace_println!("{} * {} = {}.", n0, n1, res);
+    let res = n0.mul(n1);
+    trace_println!("{:?} * {:?} = {:?}.", n0, n1, res);
     Ok(())
 }
 
 fn divide(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    let (quot, rem) = BigInt::divide(n0, n1);
-    trace_println!("{} / {} = {}, ramians {}.", n0, n1, quot, rem);
+    let (quot, rem) = n0.div_rem(n1);
+    trace_println!("{:?} / {:?} = {:?}, remainders {:?}.", n0, n1, quot, rem);
     Ok(())
 }
 
 fn module(n0: &BigInt, n1: &BigInt) -> Result<()> {
-    let res = BigInt::module(n0, n1);
-    trace_println!("{} % {} = {}.", n0, n1, res);
+    let res = n0.rem_euclid(n1);
+    trace_println!("{:?} % {:?} = {:?}.", n0, n1, res);
     Ok(())
 }
 
@@ -100,12 +98,9 @@ fn invoke_command(cmd_id: u32, (p0, p1, _, _): &mut ParametersAny<'_>) -> Result
     let n0_buffer = p0.as_memref_input()?;
     let n1_value = p1.as_value_input()?;
 
-    let mut n0 = BigInt::new(64);
-    let mut n1 = BigInt::new(2);
-
     let n0_input = n0_buffer.read_to_vec();
-    n0.convert_from_octet_string(&n0_input, 0)?;
-    n1.convert_from_s32(n1_value.get_a() as i32);
+    let n0 = BigInt::try_from_be_bytes(&n0_input)?;
+    let n1 = BigInt::from_i32(n1_value.get_a() as i32);
 
     match Command::from(cmd_id) {
         Command::Compare => compare(&n0, &n1),
